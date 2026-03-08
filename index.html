@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Security Place-D | Firebase Edition</title>
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; padding: 20px; }
+        .card { background: white; padding: 30px; border-radius: 15px; box-shadow: 0 8px 20px rgba(0,0,0,0.1); width: 100%; max-width: 450px; }
+        h1 { text-align: center; color: #2c3e50; }
+        .hidden { display: none; }
+        input, select { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-danger { background: #e74c3c; color: white; }
+        .status { margin-top: 20px; padding: 15px; border-radius: 8px; text-align: center; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h1>Security Place-D</h1>
+    <p style="text-align:center; font-style:italic;">Conexão Segura via Firebase</p>
+    <hr>
+
+    <div id="setup-section">
+        <input type="text" id="phone" placeholder="Seu Telefone (Ex: 11999999999)">
+        <select id="role">
+            <option value="parent">Eu sou o Pai/Mãe</option>
+            <option value="son">Eu sou o Filho(a)</option>
+        </select>
+        <input type="text" id="relativePhone" placeholder="Telefone do Parente">
+        <button class="btn btn-primary" onclick="initSystem()">Configurar e Iniciar</button>
+    </div>
+
+    <div id="dashboard" class="hidden">
+        <p><strong>Sua API Key:</strong> <span id="displayKey" style="color: blue;"></span></p>
+        
+        <div id="parentUI" class="hidden">
+            <input type="text" id="parentKey" placeholder="Insira sua chave para localizar">
+            <button class="btn btn-primary" onclick="triggerRequest()">Solicitar Localização</button>
+        </div>
+
+        <div id="sonUI" class="hidden">
+            <input type="text" id="sonKey" placeholder="Chave para recusar">
+            <button class="btn btn-danger" onclick="stopTracking()">Recusar Acesso</button>
+        </div>
+
+        <div id="output" class="status">Aguardando ações...</div>
+    </div>
+</div>
+
+<script type="module">
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // CONFIGURAÇÃO (COLOQUE SEUS DADOS AQUI)
+    const firebaseConfig = {
+        apiKey: "SUA_API_KEY",
+        authDomain: "YourSelectedProject.firebaseapp.com",
+        projectId: "YourSelectedProject",
+        storageBucket: "YourSelectedProject.appspot.com",
+        messagingSenderId: "ID",
+        appId: "APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    let myPhone, role, relativePhone, myKey;
+
+    window.initSystem = async () => {
+        myPhone = document.getElementById('phone').value;
+        role = document.getElementById('role').value;
+        relativePhone = document.getElementById('relativePhone').value;
+        myKey = "KEY-" + Math.random().toString(36).substr(2, 6).toUpperCase();
+
+        if(!myPhone || !relativePhone) return alert("Preencha os números!");
+
+      
+        await setDoc(doc(db, "users", myPhone), {
+            role,
+            relativePhone,
+            apiKey: myKey,
+            requestPending: false,
+            coords: null
+        });
+
+        document.getElementById('setup-section').classList.add('hidden');
+        document.getElementById('dashboard').classList.remove('hidden');
+        document.getElementById('displayKey').innerText = myKey;
+        
+        if(role === 'parent') document.getElementById('parentUI').classList.remove('hidden');
+        else {
+            document.getElementById('sonUI').classList.remove('hidden');
+            listenForRequests(); 
+        }
+    };
+
+    
+    window.triggerRequest = async () => {
+        const inputKey = document.getElementById('parentKey').value;
+        if(inputKey !== myKey) return alert("Chave incorreta!");
+
+        document.getElementById('output').innerText = "Solicitando ao celular do filho...";
+        
+      
+        await updateDoc(doc(db, "users", relativePhone), {
+            requestPending: true
+        });
+
+
+        onSnapshot(doc(db, "users", relativePhone), (doc) => {
+            const data = doc.data();
+            if(data.coords) {
+                const url = `https://www.google.com/maps?q=${data.coords.lat},${data.coords.lng}`;
+                document.getElementById('output').innerHTML = `<a href="${url}" target="_blank">📍 Localização Encontrada! Clique aqui</a>`;
+            }
+        });
+    };
+
+  
+    function listenForRequests() {
+        onSnapshot(doc(db, "users", myPhone), async (snap) => {
+            const data = snap.data();
+            if(data.requestPending) {
+                document.getElementById('output').innerText = "O Pai está te localizando...";
+                
+                navigator.geolocation.getCurrentPosition(async (pos) => {
+                    await updateDoc(doc(db, "users", myPhone), {
+                        coords: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+                        requestPending: false 
+                    });
+                });
+            }
+        });
+    }
+
+    window.stopTracking = async () => {
+        const inputKey = document.getElementById('sonKey').value;
+        if(inputKey !== myKey) return alert("Chave incorreta!");
+        
+        await updateDoc(doc(db, "users", myPhone), {
+            coords: null,
+            requestPending: false
+        });
+        document.getElementById('output').innerText = "Acesso recusado.";
+    };
+</script>
+
+</body>
+</html>
